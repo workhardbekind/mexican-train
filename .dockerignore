@@ -1,0 +1,14 @@
+node_modules
+.next
+data
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+.env
+.env.local
+.env.production
+.git
+.gitignore
+README.md
+*.md

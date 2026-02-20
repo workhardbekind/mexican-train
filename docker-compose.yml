@@ -1,0 +1,14 @@
+services:
+  mexican-train:
+    build: .
+    ports:
+      - "3070:3070"
+    volumes:
+      # Persist the SQLite database outside the container
+      - ./data:/app/data
+    environment:
+      NODE_ENV: production
+      PORT: 3070
+      HOST: 0.0.0.0
+      DATABASE_URL: file:./data/mexican-train.db
+    restart: unless-stopped

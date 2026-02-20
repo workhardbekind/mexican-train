@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Game {
+  id            String   @id @default(cuid())
+  name          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  status        String   @default("setup") // "setup" | "active" | "completed"
+  startingDouble Int     @default(12)
+  scoreLimit    Int?
+  // JSON string — GameRules shape
+  rules         String   @default("{\"doubleSatisfaction\":false,\"orphanDoubles\":false,\"publicTrainAfterRounds\":null,\"chickenFoot\":false}")
+
+  players Player[]
+  rounds  Round[]
+}
+
+model Player {
+  id       String @id @default(cuid())
+  name     String
+  color    String @default("#6b7280") // hex color for avatar
+  position Int    // seat order (0-based)
+  gameId   String
+  game     Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  scores Score[]
+}
+
+model Round {
+  id          String    @id @default(cuid())
+  number      Int       // 1-based round index
+  engine      Int       // which double was the engine (12, 11, 10...)
+  gameId      String
+  game        Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  scores Score[]
+}
+
+model Score {
+  id       String @id @default(cuid())
+  pips     Int    // remaining pip count (lower = better)
+  playerId String
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  roundId  String
+  round    Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, roundId])
+}
