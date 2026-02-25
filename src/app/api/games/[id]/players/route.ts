@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { broadcastGameUpdate } from "@/lib/socket-server";
 import { getPlayerColor } from "@/lib/game-logic";
 
-// POST /api/games/[id]/players — add a player (only during setup)
+// POST /api/games/[id]/players — add a player (setup or active)
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const { name } = await req.json();
@@ -14,16 +14,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const game = await prisma.game.findUnique({
       where: { id: params.id },
-      include: { players: true },
+      include: {
+        players: true,
+        rounds: { include: { scores: true } },
+      },
     });
 
     if (!game) {
       return NextResponse.json({ error: "Game not found" }, { status: 404 });
     }
 
-    if (game.status !== "setup") {
+    if (game.status !== "setup" && game.status !== "active") {
       return NextResponse.json(
-        { error: "Cannot add players after game has started" },
+        { error: "Cannot add players to a completed game" },
         { status: 400 }
       );
     }
@@ -34,13 +37,32 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const position = game.players.length;
 
-    await prisma.player.create({
-      data: {
-        name: name.trim(),
-        color: getPlayerColor(position),
-        position,
-        gameId: params.id,
-      },
+    // Create the player and backfill scores for completed rounds (active games only)
+    await prisma.$transaction(async (tx) => {
+      const newPlayer = await tx.player.create({
+        data: {
+          name: name.trim(),
+          color: getPlayerColor(position),
+          position,
+          gameId: params.id,
+        },
+      });
+
+      if (game.status === "active") {
+        const completedRounds = game.rounds.filter((r) => r.completedAt !== null);
+        const existingPlayerCount = game.players.length;
+
+        for (const round of completedRounds) {
+          const sumPips = round.scores.reduce((sum, s) => sum + s.pips, 0);
+          const avg = existingPlayerCount > 0
+            ? Math.round(sumPips / existingPlayerCount)
+            : 0;
+
+          await tx.score.create({
+            data: { pips: avg, playerId: newPlayer.id, roundId: round.id },
+          });
+        }
+      }
     });
 
     // Fetch and broadcast updated game
@@ -54,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 }
 
-// DELETE /api/games/[id]/players?playerId=xxx — remove a player (setup only)
+// DELETE /api/games/[id]/players?playerId=xxx — remove a player (setup or active)
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const { searchParams } = new URL(req.url);
@@ -73,9 +95,9 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       return NextResponse.json({ error: "Game not found" }, { status: 404 });
     }
 
-    if (game.status !== "setup") {
+    if (game.status !== "setup" && game.status !== "active") {
       return NextResponse.json(
-        { error: "Cannot remove players after game has started" },
+        { error: "Cannot remove players from a completed game" },
         { status: 400 }
       );
     }

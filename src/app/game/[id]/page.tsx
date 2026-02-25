@@ -32,6 +32,9 @@ export default function GamePage() {
   } = useGameStore();
 
   const [activeTab, setActiveTab] = useState("scoreboard");
+  const [newPlayerName, setNewPlayerName] = useState("");
+  const [playerSubmitting, setPlayerSubmitting] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   // ── Fetch game on mount ──────────────────────────────────────────────────
 
@@ -135,6 +138,84 @@ export default function GamePage() {
     toast("Scores exported", "success");
   }
 
+  // ── Round edit / delete ──────────────────────────────────────────────────
+
+  async function handleEditRound(
+    roundId: string,
+    scores: { playerId: string; pips: number }[]
+  ) {
+    const res = await fetch(`/api/games/${id}/rounds/${roundId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scores }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? "Failed to save scores");
+    setGame(data);
+    toast("Scores updated", "success");
+  }
+
+  async function handleDeleteRound(roundId: string) {
+    const res = await fetch(`/api/games/${id}/rounds/${roundId}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error ?? "Failed to delete round", "error");
+      return;
+    }
+    setGame(data);
+    toast("Round removed", "success");
+  }
+
+  // ── Mid-game player management ───────────────────────────────────────────
+
+  async function handleAddPlayer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newPlayerName.trim() || playerSubmitting) return;
+    setPlayerSubmitting(true);
+    try {
+      const res = await fetch(`/api/games/${id}/players`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newPlayerName.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error ?? "Failed to add player", "error");
+      } else {
+        setGame(data);
+        setNewPlayerName("");
+        toast("Player added", "success");
+      }
+    } catch {
+      toast("Failed to add player", "error");
+    } finally {
+      setPlayerSubmitting(false);
+    }
+  }
+
+  async function handleRemovePlayer(playerId: string) {
+    if (removingId) return;
+    setRemovingId(playerId);
+    try {
+      const res = await fetch(`/api/games/${id}/players?playerId=${playerId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error ?? "Failed to remove player", "error");
+      } else {
+        setGame(data);
+        toast("Player removed", "success");
+      }
+    } catch {
+      toast("Failed to remove player", "error");
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
   // ── Loading state ────────────────────────────────────────────────────────
 
   if (!game) {
@@ -204,7 +285,11 @@ export default function GamePage() {
                 <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-4">
                   Final Scores
                 </div>
-                <Scoreboard game={game} />
+                <Scoreboard
+                  game={game}
+                  onEditRound={handleEditRound}
+                  onDeleteRound={handleDeleteRound}
+                />
               </div>
             </TabContent>
 
@@ -243,7 +328,11 @@ export default function GamePage() {
                 <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-4">
                   Scores
                 </div>
-                <Scoreboard game={game} />
+                <Scoreboard
+                  game={game}
+                  onEditRound={handleEditRound}
+                  onDeleteRound={handleDeleteRound}
+                />
               </div>
 
               {/* Round input (right column on desktop, below on mobile) */}
@@ -311,19 +400,56 @@ export default function GamePage() {
                 <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3">
                   Players
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1">
                   {[...game.players]
                     .sort((a, b) => a.position - b.position)
                     .map((player) => (
-                      <div key={player.id} className="flex items-center gap-2">
+                      <div key={player.id} className="flex items-center gap-2 group">
                         <div
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: player.color }}
                         />
-                        <span className="text-sm text-zinc-800">{player.name}</span>
+                        <span className="text-sm text-zinc-800 flex-1">{player.name}</span>
+                        {game.status === "active" && game.players.length > 2 && (
+                          <button
+                            onClick={() => handleRemovePlayer(player.id)}
+                            disabled={removingId === player.id}
+                            className="opacity-0 group-hover:opacity-100 w-5 h-5 flex items-center justify-center rounded text-zinc-400 hover:text-red-500 hover:bg-red-50 transition-all disabled:opacity-50"
+                            title="Remove player"
+                          >
+                            {removingId === player.id ? (
+                              <div className="w-3 h-3 border border-zinc-300 border-t-zinc-500 rounded-full animate-spin" />
+                            ) : (
+                              <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
+                                <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                              </svg>
+                            )}
+                          </button>
+                        )}
                       </div>
                     ))}
                 </div>
+
+                {/* Add player form (active games only) */}
+                {game.status === "active" && game.players.length < 8 && (
+                  <form onSubmit={handleAddPlayer} className="flex gap-2 mt-3 pt-3 border-t border-zinc-100">
+                    <input
+                      type="text"
+                      value={newPlayerName}
+                      onChange={(e) => setNewPlayerName(e.target.value)}
+                      placeholder="New player name"
+                      className="flex-1 h-8 px-2 text-sm rounded border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-400 bg-white"
+                      maxLength={40}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newPlayerName.trim() || playerSubmitting}
+                      className="h-8 px-3 text-sm rounded bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                    >
+                      {playerSubmitting ? "Adding…" : "Add"}
+                    </button>
+                  </form>
+                )}
               </div>
 
               {/* Game settings */}
