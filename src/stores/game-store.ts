@@ -6,6 +6,8 @@ import type {
   TrainStateMap,
   MexicanTrainState,
   PlayerTrainState,
+  VirtualGamePublicState,
+  Tile,
 } from "@/types";
 
 interface GameStore {
@@ -22,6 +24,11 @@ interface GameStore {
   trainStates: TrainStateMap;
   mexicanTrain: MexicanTrainState;
 
+  // ── Virtual game state ──────────────────────────────────────
+  virtualGame: VirtualGamePublicState | null;
+  myHand: Tile[];
+  myPlayerId: string | null;
+
   // ── Actions ─────────────────────────────────────────────────
   setGame: (game: Game) => void;
   patchGame: (updates: Partial<Game>) => void;
@@ -36,6 +43,11 @@ interface GameStore {
   setMexicanTrain: (state: MexicanTrainState) => void;
   syncTrains: (trains: TrainStateMap, mexicanTrain: MexicanTrainState) => void;
   resetTrains: () => void;
+
+  // Virtual game actions
+  setVirtualGame: (state: VirtualGamePublicState | null) => void;
+  setMyHand: (hand: Tile[]) => void;
+  setMyPlayerId: (id: string | null) => void;
 }
 
 export const useGameStore = create<GameStore>((set) => ({
@@ -46,6 +58,9 @@ export const useGameStore = create<GameStore>((set) => ({
   connectedCount: 0,
   trainStates: {},
   mexicanTrain: { isPublic: true, isMarked: false },
+  virtualGame: null,
+  myHand: [],
+  myPlayerId: null,
 
   setGame: (game) => set({ game, error: null }),
 
@@ -78,4 +93,10 @@ export const useGameStore = create<GameStore>((set) => ({
       trainStates: {},
       mexicanTrain: { isPublic: true, isMarked: false },
     }),
+
+  setVirtualGame: (virtualGame) => set({ virtualGame }),
+
+  setMyHand: (myHand) => set({ myHand }),
+
+  setMyPlayerId: (myPlayerId) => set({ myPlayerId }),
 }));

@@ -8,9 +8,11 @@ interface GameHeaderProps {
   game: Game;
   currentRound: Round | null;
   isConnected: boolean;
+  connectedCount?: number;
+  onShare?: () => void;
 }
 
-export function GameHeader({ game, currentRound, isConnected }: GameHeaderProps) {
+export function GameHeader({ game, currentRound, isConnected, connectedCount, onShare }: GameHeaderProps) {
   const completedRounds = game.rounds.filter((r) => r.completedAt !== null).length;
   const totalRounds = getTotalRounds(game.startingDouble);
 
@@ -71,17 +73,31 @@ export function GameHeader({ game, currentRound, isConnected }: GameHeaderProps)
           </div>
         )}
 
-        {/* Right: connection status */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div
-            className={cn(
-              "w-1.5 h-1.5 rounded-full transition-colors duration-300",
-              isConnected ? "bg-green-500" : "bg-zinc-300"
-            )}
-          />
-          <span className="text-xs text-zinc-400">
-            {isConnected ? "Live" : "Offline"}
-          </span>
+        {/* Right: share + connection status */}
+        <div className="flex items-center gap-3 shrink-0">
+          {onShare && (
+            <button
+              onClick={onShare}
+              className="flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-zinc-200 text-xs text-zinc-600 hover:bg-zinc-50 transition-colors"
+              title="Copy invite link"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
+                <path d="M8 1h3v3M11 1L6.5 5.5M5 2H2a1 1 0 00-1 1v7a1 1 0 001 1h7a1 1 0 001-1V7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              Share
+            </button>
+          )}
+          <div className="flex items-center gap-1.5">
+            <div
+              className={cn(
+                "w-1.5 h-1.5 rounded-full transition-colors duration-300",
+                isConnected ? "bg-green-500" : "bg-zinc-300"
+              )}
+            />
+            <span className="text-xs text-zinc-400">
+              {isConnected ? (connectedCount && connectedCount > 1 ? `${connectedCount} online` : "Live") : "Offline"}
+            </span>
+          </div>
         </div>
       </div>
 

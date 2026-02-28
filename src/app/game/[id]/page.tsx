@@ -11,9 +11,10 @@ import { Scoreboard } from "@/components/game/Scoreboard";
 import { RoundInput } from "@/components/game/RoundInput";
 import { TrainTracker } from "@/components/game/TrainTracker";
 import { GameComplete } from "@/components/game/GameComplete";
+import { VirtualGame } from "@/components/game/VirtualGame";
 import { Tabs, TabList, TabTrigger, TabContent } from "@/components/ui/Tabs";
 import { getCurrentRound } from "@/lib/game-logic";
-import type { Game, TrainUpdatedPayload, TrainsSyncPayload, MexicanTrainState } from "@/types";
+import type { Game, TrainUpdatedPayload, TrainsSyncPayload, MexicanTrainState, VirtualGamePublicState, Tile } from "@/types";
 
 export default function GamePage() {
   const { id } = useParams<{ id: string }>();
@@ -24,11 +25,15 @@ export default function GamePage() {
   const {
     game,
     isConnected,
+    connectedCount,
     setGame,
     setConnected,
+    setConnectedCount,
     setTrainState,
     setMexicanTrain,
     syncTrains,
+    setVirtualGame,
+    setMyHand,
   } = useGameStore();
 
   const [activeTab, setActiveTab] = useState("scoreboard");
@@ -90,6 +95,20 @@ export default function GamePage() {
       }
     );
 
+    // Connected player count
+    socket.on("players:count", (count: number) => {
+      setConnectedCount(count);
+    });
+
+    // Virtual game state
+    socket.on("vgame:state", (state: VirtualGamePublicState | null) => {
+      setVirtualGame(state);
+    });
+
+    socket.on("vgame:hand", (hand: Tile[]) => {
+      setMyHand(hand);
+    });
+
     return () => {
       socket.emit("leave:game", id);
       socket.off("connect");
@@ -98,8 +117,22 @@ export default function GamePage() {
       socket.off("trains:sync");
       socket.off("train:updated");
       socket.off("mexican-train:updated");
+      socket.off("players:count");
+      socket.off("vgame:state");
+      socket.off("vgame:hand");
     };
-  }, [socket, id, setGame, setConnected, setTrainState, setMexicanTrain, syncTrains]);
+  }, [socket, id, setGame, setConnected, setConnectedCount, setTrainState, setMexicanTrain, syncTrains, setVirtualGame, setMyHand]);
+
+  // ── Share game link ──────────────────────────────────────────────────────
+
+  function handleShare() {
+    const url = window.location.href;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => toast("Link copied!", "success"));
+    } else {
+      toast(url, "success");
+    }
+  }
 
   // ── CSV Export ───────────────────────────────────────────────────────────
 
@@ -272,7 +305,7 @@ export default function GamePage() {
   if (game.status === "completed") {
     return (
       <div className="min-h-screen bg-zinc-50">
-        <GameHeader game={game} currentRound={null} isConnected={isConnected} />
+        <GameHeader game={game} currentRound={null} isConnected={isConnected} connectedCount={connectedCount} onShare={handleShare} />
         <main className="max-w-3xl mx-auto px-4 py-6">
           <Tabs defaultValue="scoreboard">
             <TabList className="mb-6">
@@ -310,12 +343,13 @@ export default function GamePage() {
 
   return (
     <div className="min-h-screen bg-zinc-50">
-      <GameHeader game={game} currentRound={currentRound} isConnected={isConnected} />
+      <GameHeader game={game} currentRound={currentRound} isConnected={isConnected} connectedCount={connectedCount} onShare={handleShare} />
 
       <main className="max-w-5xl mx-auto px-4 py-5">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabList className="mb-5">
             <TabTrigger value="scoreboard">Scoreboard</TabTrigger>
+            <TabTrigger value="play">Play</TabTrigger>
             <TabTrigger value="trains">Trains</TabTrigger>
             <TabTrigger value="info">Info</TabTrigger>
           </TabList>
@@ -356,6 +390,13 @@ export default function GamePage() {
                   All rounds complete
                 </div>
               )}
+            </div>
+          </TabContent>
+
+          {/* ── Play tab ──────────────────────────────────────────── */}
+          <TabContent value="play">
+            <div className="max-w-2xl">
+              <VirtualGame game={game} />
             </div>
           </TabContent>
 

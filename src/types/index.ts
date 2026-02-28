@@ -1,3 +1,5 @@
+import type { PlacedTile } from "@/lib/domino-engine";
+
 // ─── Game Status ──────────────────────────────────────────────────────────────
 
 export type GameStatus = "setup" | "active" | "completed";
@@ -106,4 +108,28 @@ export interface TrainUpdatedPayload {
 export interface TrainsSyncPayload {
   trains: TrainStateMap;
   mexicanTrain: MexicanTrainState;
+}
+
+// ─── Virtual Game (Domino Tile Simulation) ────────────────────────────────────
+
+export type { Tile, PlacedTile } from "@/lib/domino-engine";
+
+export type VirtualGamePhase = "idle" | "playing" | "round_over";
+
+/**
+ * Public game state broadcast to all clients in the room.
+ * Does NOT include individual player hands (those are sent privately).
+ */
+export interface VirtualGamePublicState {
+  phase: VirtualGamePhase;
+  engine: number;
+  playerOrder: string[]; // player IDs in turn order
+  currentPlayerIndex: number;
+  boneyardCount: number;
+  handSizes: Record<string, number>; // playerId → tile count
+  trains: Record<string, PlacedTile[]>; // playerId → placed tiles
+  mexicanTrain: PlacedTile[];
+  publicTrains: string[]; // playerIds whose trains are open/public
+  drawnThisTurn: boolean; // whether the current player has drawn this turn (can pass)
+  roundScores?: Record<string, number>; // set when phase === 'round_over'
 }
