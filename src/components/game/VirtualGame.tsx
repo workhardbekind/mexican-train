@@ -492,7 +492,18 @@ function TrainRow({
           </span>
         )}
         {isPublic && (
-          <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+          <span
+            title="Train is open — anyone can play on it"
+            className="flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5"
+          >
+            <svg className="w-3 h-3 shrink-0" viewBox="0 0 16 16" fill="none">
+              <rect x="1" y="5" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.3"/>
+              <path d="M11 8h2.5a1 1 0 011 1v1.5a1 1 0 01-1 1H11" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
+              <circle cx="4" cy="13" r="1.5" fill="currentColor"/>
+              <circle cx="8" cy="13" r="1.5" fill="currentColor"/>
+              <path d="M4 5V3.5a.5.5 0 01.5-.5h3a.5.5 0 01.5.5V5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
+              <path d="M1 8.5h10" stroke="currentColor" strokeWidth="1.3"/>
+            </svg>
             Open
           </span>
         )}
