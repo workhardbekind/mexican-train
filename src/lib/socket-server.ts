@@ -9,6 +9,7 @@ import {
   countPips,
   getValidTrains,
   hasAnyPlayableMove,
+  isDouble,
 } from "@/lib/domino-engine";
 import type { Tile, PlacedTile } from "@/lib/domino-engine";
 import { prisma } from "@/lib/db";
@@ -32,6 +33,12 @@ interface VirtualGameServerState {
   mexicanTrain: PlacedTile[];
   publicTrains: Set<string>; // playerIds with open trains
   drawnThisTurn: boolean; // current player has drawn this turn
+  /**
+   * Set when a chicken-foot double has been played and not yet fully satisfied.
+   * tilesNeeded counts down from 3; doublePip is shared by all 3 legs.
+   * Each player in turn must satisfy one leg before playing elsewhere.
+   */
+  pendingDouble: { trainId: string; doublePip: number; tilesNeeded: number } | null;
   roundScores?: Record<string, number>; // set on round_over
 }
 
@@ -190,6 +197,7 @@ export function initSocketServer(httpServer: HTTPServer): Server {
           mexicanTrain: [],
           publicTrains: new Set<string>(),
           drawnThisTurn: false,
+          pendingDouble: null,
         };
 
         virtualGameState.set(gameId, state);
@@ -241,21 +249,30 @@ export function initSocketServer(httpServer: HTTPServer): Server {
           return;
         }
 
-        // Check if this player can play on this train
+        // Validate the play against the current board state.
+        // When a chicken foot is pending, only the pending train is legal and
+        // the tile must match doublePip (not the last tile's exposed end).
         const validTrains = getValidTrains(
           tile,
           playerId,
           [...vg.publicTrains],
           vg.trains,
           vg.mexicanTrain,
-          vg.engine
+          vg.engine,
+          vg.pendingDouble
         );
         if (!validTrains.includes(trainId)) {
-          socket.emit("vgame:error", { message: "Cannot play that tile on that train" });
+          const msg = vg.pendingDouble
+            ? `Must play on the chicken foot (train ${vg.pendingDouble.trainId}) — ${vg.pendingDouble.tilesNeeded} tile(s) still needed`
+            : "Cannot play that tile on that train";
+          socket.emit("vgame:error", { message: msg });
           return;
         }
 
-        const openEnd = getOpenEnd(trainTiles, vg.engine);
+        // When satisfying a chicken foot, all legs connect to the same double pip.
+        const openEnd = vg.pendingDouble
+          ? vg.pendingDouble.doublePip
+          : getOpenEnd(trainTiles, vg.engine);
         const placed = orientTile(tile, openEnd);
 
         // Place tile
@@ -274,16 +291,49 @@ export function initSocketServer(httpServer: HTTPServer): Server {
           vg.publicTrains.delete(playerId);
         }
 
-        // Check if this player's hand is now empty → round over
-        if (vg.hands[playerId].length === 0) {
-          endRound(gameId, vg).catch((err) =>
-            console.error("[ws] endRound error:", err)
-          );
-          return;
+        // ── Chicken Foot / Double satisfaction logic ─────────────────────────
+        //
+        // When a double is played, a "chicken foot" opens: 3 tiles must branch
+        // from it before normal play resumes. All 3 legs use doublePip as the
+        // connecting end. Turn stays with the player who played the double so
+        // they immediately attempt to satisfy leg 1; after each leg the turn
+        // advances until tilesNeeded reaches 0.
+        //
+        // • Double played anywhere      → new chicken foot, tilesNeeded=3, turn stays
+        // • Non-double on pending train → tilesNeeded--; if 0: foot satisfied; advance turn
+        // • Double on pending train     → counts as leg 1, opens new foot on same train
+
+        if (isDouble(placed)) {
+          // Start a new chicken foot (3 legs needed). Turn stays so this player
+          // immediately attempts to satisfy leg 1.
+          vg.pendingDouble = { trainId, doublePip: placed.h, tilesNeeded: 3 };
+        } else if (vg.pendingDouble) {
+          // This tile satisfies one leg of the chicken foot.
+          vg.pendingDouble.tilesNeeded -= 1;
+          if (vg.pendingDouble.tilesNeeded === 0) {
+            vg.pendingDouble = null; // All 3 legs played — chicken foot satisfied
+          }
+
+          if (vg.hands[playerId].length === 0) {
+            endRound(gameId, vg).catch((err) =>
+              console.error("[ws] endRound error:", err)
+            );
+            return;
+          }
+
+          advanceTurn(vg); // Advance after each satisfaction leg
+        } else {
+          // Normal play — no chicken foot active.
+          if (vg.hands[playerId].length === 0) {
+            endRound(gameId, vg).catch((err) =>
+              console.error("[ws] endRound error:", err)
+            );
+            return;
+          }
+
+          advanceTurn(vg);
         }
 
-        // Advance turn
-        advanceTurn(vg);
         emitVGameState(gameId);
       }
     );
@@ -315,8 +365,29 @@ export function initSocketServer(httpServer: HTTPServer): Server {
         return;
       }
 
+      // If a double is pending and the player already holds a tile that can
+      // satisfy it, they must play it — drawing is not allowed regardless of
+      // whether the boneyard has tiles or not.
+      if (vg.pendingDouble) {
+        const canSatisfy = hasAnyPlayableMove(
+          vg.hands[playerId],
+          playerId,
+          [...vg.publicTrains],
+          vg.trains,
+          vg.mexicanTrain,
+          vg.engine,
+          vg.pendingDouble
+        );
+        if (canSatisfy) {
+          socket.emit("vgame:error", {
+            message: "You have a tile that can satisfy the chicken foot — play it",
+          });
+          return;
+        }
+      }
+
       if (vg.boneyard.length === 0) {
-        // Boneyard empty — must pass
+        // No satisfying tile and boneyard is empty — forced pass.
         vg.publicTrains.add(playerId);
         advanceTurn(vg);
         emitVGameState(gameId);
@@ -362,8 +433,31 @@ export function initSocketServer(httpServer: HTTPServer): Server {
         return;
       }
 
-      // Mark train as public
+      // If a chicken foot is pending and the player holds a satisfying tile,
+      // they must play it — passing is not allowed.
+      if (vg.pendingDouble) {
+        const canSatisfy = hasAnyPlayableMove(
+          vg.hands[playerId],
+          playerId,
+          [...vg.publicTrains],
+          vg.trains,
+          vg.mexicanTrain,
+          vg.engine,
+          vg.pendingDouble
+        );
+        if (canSatisfy) {
+          socket.emit("vgame:error", {
+            message: "You must play a tile to satisfy the chicken foot — you cannot pass",
+          });
+          return;
+        }
+      }
+
+      // Player couldn't play (even after drawing) — their own train becomes public.
       vg.publicTrains.add(playerId);
+
+      // If a double was pending and this player couldn't satisfy it, the double
+      // remains open for the next player. Do not clear pendingDouble here.
       advanceTurn(vg);
       emitVGameState(gameId);
     });
@@ -411,6 +505,7 @@ function buildPublicState(vg: VirtualGameServerState): VirtualGamePublicState {
     mexicanTrain: vg.mexicanTrain,
     publicTrains: [...vg.publicTrains],
     drawnThisTurn: vg.drawnThisTurn,
+    pendingDouble: vg.pendingDouble,
     roundScores: vg.roundScores,
   };
 }

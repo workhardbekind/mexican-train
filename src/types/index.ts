@@ -131,5 +131,12 @@ export interface VirtualGamePublicState {
   mexicanTrain: PlacedTile[];
   publicTrains: string[]; // playerIds whose trains are open/public
   drawnThisTurn: boolean; // whether the current player has drawn this turn (can pass)
+  /**
+   * Set when a double (chicken foot) was played and has not yet been fully satisfied.
+   * All players must play on this train before playing elsewhere.
+   * tilesNeeded counts down from 3 to 0; doublePip is the pip all satisfaction
+   * tiles must match (legs all connect to the same double, not the prior leg's end).
+   */
+  pendingDouble: { trainId: string; doublePip: number; tilesNeeded: number } | null;
   roundScores?: Record<string, number>; // set when phase === 'round_over'
 }

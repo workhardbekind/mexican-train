@@ -124,7 +124,8 @@ export function VirtualGame({ game }: VirtualGameProps) {
           virtualGame.publicTrains,
           virtualGame.trains,
           virtualGame.mexicanTrain,
-          virtualGame.engine
+          virtualGame.engine,
+          virtualGame.pendingDouble
         )
       : [];
 
@@ -141,7 +142,8 @@ export function VirtualGame({ game }: VirtualGameProps) {
           virtualGame.publicTrains,
           virtualGame.trains,
           virtualGame.mexicanTrain,
-          virtualGame.engine
+          virtualGame.engine,
+          virtualGame.pendingDouble
         )
       : false;
 
@@ -262,8 +264,23 @@ export function VirtualGame({ game }: VirtualGameProps) {
 
   // ── Playing phase ──────────────────────────────────────────────────────
 
+  const pendingDouble = virtualGame.pendingDouble;
+  const pendingTrainName = pendingDouble
+    ? pendingDouble.trainId === "mexican"
+      ? "Mexican Train"
+      : (game.players.find((p) => p.id === pendingDouble.trainId)?.name ?? pendingDouble.trainId)
+    : null;
+
   return (
     <div className="space-y-4">
+      {/* Chicken foot banner */}
+      {pendingDouble && (
+        <div className="rounded-md px-4 py-2.5 text-sm font-medium bg-amber-50 border border-amber-200 text-amber-800">
+          Chicken foot on <strong>{pendingTrainName}</strong> ({pendingDouble.doublePip}|{pendingDouble.doublePip}) —{" "}
+          <strong>{pendingDouble.tilesNeeded}</strong> more tile{pendingDouble.tilesNeeded !== 1 ? "s" : ""} needed before normal play resumes
+        </div>
+      )}
+
       {/* Turn banner */}
       <div
         className={cn(
@@ -274,7 +291,7 @@ export function VirtualGame({ game }: VirtualGameProps) {
         )}
       >
         {isMyTurn ? (
-          <span>Your turn — select a tile to play</span>
+          <span>{pendingDouble ? `Satisfy the chicken foot — play a ${pendingDouble.doublePip}` : "Your turn — select a tile to play"}</span>
         ) : (
           <span>Waiting for <strong>{currentPlayerName}</strong>…</span>
         )}
@@ -302,6 +319,9 @@ export function VirtualGame({ game }: VirtualGameProps) {
             isMyTurn={isMyTurn}
             hasTileSelected={selectedTileIndex !== null}
             onPlay={() => playTile("mexican")}
+            effectiveOpenEnd={
+              pendingDouble?.trainId === "mexican" ? pendingDouble.doublePip : undefined
+            }
           />
 
           <div className="border-t border-zinc-100 my-1" />
@@ -331,6 +351,9 @@ export function VirtualGame({ game }: VirtualGameProps) {
                   handCount={handCount}
                   isTakingTurn={isTurn}
                   onPlay={() => playTile(player.id)}
+                  effectiveOpenEnd={
+                    pendingDouble?.trainId === player.id ? pendingDouble.doublePip : undefined
+                  }
                 />
               );
             })}
@@ -372,7 +395,8 @@ export function VirtualGame({ game }: VirtualGameProps) {
                         virtualGame.publicTrains,
                         virtualGame.trains,
                         virtualGame.mexicanTrain,
-                        virtualGame.engine
+                        virtualGame.engine,
+                        virtualGame.pendingDouble
                       ).length > 0
                     : false;
 
@@ -450,6 +474,8 @@ interface TrainRowProps {
   hasTileSelected: boolean;
   handCount?: number;
   isTakingTurn?: boolean;
+  /** Override the displayed open end (used when a chicken foot is active on this train). */
+  effectiveOpenEnd?: number;
   onPlay: () => void;
 }
 
@@ -465,9 +491,10 @@ function TrainRow({
   hasTileSelected,
   handCount,
   isTakingTurn,
+  effectiveOpenEnd,
   onPlay,
 }: TrainRowProps) {
-  const openEnd = getOpenEnd(tiles, enginePip);
+  const openEnd = effectiveOpenEnd ?? getOpenEnd(tiles, enginePip);
   const isPlayable = isMyTurn && hasTileSelected && isValid;
 
   return (

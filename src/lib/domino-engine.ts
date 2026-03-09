@@ -97,6 +97,13 @@ export function getOpenEnd(train: PlacedTile[], enginePip: number): number {
 }
 
 /**
+ * Returns true if the tile is a double (both ends are equal).
+ */
+export function isDouble(tile: Tile): boolean {
+  return tile.h === tile.l;
+}
+
+/**
  * Check if a tile can be placed on a train with the given open end.
  */
 export function canPlace(tile: Tile, openEnd: number): boolean {
@@ -124,7 +131,10 @@ export function countPips(hand: Tile[]): number {
 
 /**
  * Get train IDs a player can legally play a tile on.
- * Returns an array of train IDs ('mexican' or a playerId).
+ *
+ * If pendingDouble is provided, the only valid destination is that train and
+ * the tile must match doublePip — all 3 chicken-foot legs connect to the same
+ * pip as the original double, not to the previous leg's exposed end.
  */
 export function getValidTrains(
   tile: Tile,
@@ -132,23 +142,38 @@ export function getValidTrains(
   publicTrains: string[],
   trains: Record<string, PlacedTile[]>,
   mexicanTrain: PlacedTile[],
-  enginePip: number
+  enginePip: number,
+  pendingDouble?: { trainId: string; doublePip: number } | null
 ): string[] {
+  // While a chicken foot is pending, the only legal play is to satisfy it.
+  // All satisfaction tiles connect to the double's pip, not the prior tile's end.
+  if (pendingDouble) {
+    return canPlace(tile, pendingDouble.doublePip) ? [pendingDouble.trainId] : [];
+  }
+
+  const ownTrain = trains[playerId] ?? [];
+  const ownOpen = getOpenEnd(ownTrain, enginePip);
+
+  // A player must play on their own train first (establish it) before they
+  // can access the Mexican Train or any other public train.
+  if (ownTrain.length === 0) {
+    return canPlace(tile, ownOpen) ? [playerId] : [];
+  }
+
   const valid: string[] = [];
 
-  // Own train — always accessible
-  const ownOpen = getOpenEnd(trains[playerId] ?? [], enginePip);
+  // Own train — always accessible once established
   if (canPlace(tile, ownOpen)) {
     valid.push(playerId);
   }
 
-  // Mexican Train — always accessible
+  // Mexican Train — accessible only after own train is established
   const mexicanOpen = getOpenEnd(mexicanTrain, enginePip);
   if (canPlace(tile, mexicanOpen)) {
     valid.push("mexican");
   }
 
-  // Other players' public trains
+  // Other players' public trains — accessible only after own train is established
   for (const pid of publicTrains) {
     if (pid === playerId) continue; // own train already covered
     const open = getOpenEnd(trains[pid] ?? [], enginePip);
@@ -162,6 +187,7 @@ export function getValidTrains(
 
 /**
  * Check if a player has any playable tile given current board state.
+ * Respects the pending chicken-foot constraint.
  */
 export function hasAnyPlayableMove(
   hand: Tile[],
@@ -169,10 +195,19 @@ export function hasAnyPlayableMove(
   publicTrains: string[],
   trains: Record<string, PlacedTile[]>,
   mexicanTrain: PlacedTile[],
-  enginePip: number
+  enginePip: number,
+  pendingDouble?: { trainId: string; doublePip: number } | null
 ): boolean {
   return hand.some(
     (tile) =>
-      getValidTrains(tile, playerId, publicTrains, trains, mexicanTrain, enginePip).length > 0
+      getValidTrains(
+        tile,
+        playerId,
+        publicTrains,
+        trains,
+        mexicanTrain,
+        enginePip,
+        pendingDouble
+      ).length > 0
   );
 }
